@@ -254,6 +254,9 @@ func (f *Fortify[U]) throttleKey(r *web.Request, credentials *Credentials) strin
 // lockoutResponse refuses a throttled login: 429 with the message on the
 // username field for JSON, or a redirect back with the error.
 func (f *Fortify[U]) lockoutResponse(r *web.Request, tooMany *rate.TooManyAttemptsError) *web.Response {
+	if f.cfg.Responses.Lockout != nil {
+		return f.cfg.Responses.Lockout(r, tooMany.RetryAfter)
+	}
 	invalid := tooMany.On(f.cfg.Username, lockoutMessage)
 	if !r.ExpectsJSON() {
 		return web.Fail(invalid)

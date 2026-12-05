@@ -11,8 +11,10 @@ import (
 
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
+	"go.laravel.com/crypt"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/schema"
+	"go.laravel.com/web"
 
 	fortify "github.com/reusserdesign/laravel-go-fortify"
 )
@@ -171,4 +173,47 @@ func hasColumn(t *testing.T, ctx context.Context, column string) bool {
 	}
 
 	return has
+}
+
+func TestFailureResponsesCanBeReplaced(t *testing.T) {
+	cfg := defaultConfig()
+	cfg.Responses.Lockout = func(r *web.Request, retryAfter time.Duration) *web.Response {
+		return web.Text("locked for " + retryAfter.Round(time.Second).String()).WithStatus(429)
+	}
+	cfg.Responses.FailedPasswordConfirmation = func(r *web.Request) *web.Response { return web.Text("nope").WithStatus(403) }
+	cfg.Responses.FailedPasswordReset = func(r *web.Request) *web.Response { return web.Text("expired").WithStatus(410) }
+	cfg.Responses.FailedTwoFactorLogin = func(r *web.Request) *web.Response { return web.Text("bad code").WithStatus(401) }
+	client, _ := newApp(t, cfg)
+	createUser(t, client, "taylor@laravel.com", "password")
+
+	client.Post("/reset-password", form("token", "wrong", "email", "taylor@laravel.com", "password", "new-password", "password_confirmation", "new-password")).
+		AssertStatus(410).AssertSee("expired")
+	client.Post("/two-factor-challenge", form("code", "123456")).AssertStatus(401).AssertSee("bad code")
+
+	logIn(client, "taylor@laravel.com", "password")
+	client.Post("/user/confirm-password", form("password", "wrong")).AssertStatus(403).AssertSee("nope")
+	client.Post("/logout", nil)
+
+	for range 5 {
+		client.Post("/login", form("email", "taylor@laravel.com", "password", "wrong"))
+	}
+	client.Post("/login", form("email", "taylor@laravel.com", "password", "password")).AssertStatus(429).AssertSee("locked for 12s")
+}
+
+func TestTheEncrypterCanBeReplaced(t *testing.T) {
+	encrypter, err := crypt.New(crypt.GenerateKey(crypt.AES256CBC), crypt.AES256CBC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := defaultConfig()
+	cfg.Encrypter = encrypter
+	client, f := newApp(t, cfg)
+	user := enableTwoFactor(t, client, f, createUser(t, client, "taylor@laravel.com", "password"))
+
+	if _, err := encrypter.DecryptString(*user.TwoFactorSecret); err != nil {
+		t.Fatalf("the secret isn't encrypted with the configured encrypter: %v", err)
+	}
+	if _, err := crypt.DecryptString(client.Context(), *user.TwoFactorSecret); err == nil {
+		t.Fatal("the application's key decrypts the secret")
+	}
 }

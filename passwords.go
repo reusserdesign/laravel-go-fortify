@@ -90,6 +90,9 @@ func (f *Fortify[U]) resetPassword(r *web.Request) *web.Response {
 	}
 
 	user, err := auth.ResetPassword[U](r, email, form.Token, form.Password)
+	if _, invalid := errors.AsType[*web.InputError](err); invalid && f.cfg.Responses.FailedPasswordReset != nil {
+		return f.cfg.Responses.FailedPasswordReset(r)
+	}
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -153,7 +156,9 @@ func (f *Fortify[U]) confirmPassword(r *web.Request) *web.Response {
 		confirmed = password != "" && auth.CheckPassword(r, password)
 	}
 	if !confirmed {
-		return web.Invalid("password", wrongPasswordMessage)
+		return respond(r, f.cfg.Responses.FailedPasswordConfirmation, func() *web.Response {
+			return web.Invalid("password", wrongPasswordMessage)
+		})
 	}
 
 	r.Session().Put(PasswordConfirmedAtKey, date.Now(r).Unix())

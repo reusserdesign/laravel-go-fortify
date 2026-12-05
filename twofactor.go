@@ -58,7 +58,7 @@ func (f *Fortify[U]) TwoFactorSecret(ctx context.Context, user *U) (string, erro
 		return "", nil
 	}
 
-	return crypt.DecryptString(ctx, encrypted)
+	return f.decrypt(ctx, encrypted)
 }
 
 // RecoveryCodes returns user's decrypted recovery codes, or nil when they
@@ -68,7 +68,7 @@ func (f *Fortify[U]) RecoveryCodes(ctx context.Context, user *U) ([]string, erro
 	if !ok {
 		return nil, nil
 	}
-	decrypted, err := crypt.DecryptString(ctx, encrypted)
+	decrypted, err := f.decrypt(ctx, encrypted)
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +128,7 @@ func (f *Fortify[U]) EnableTwoFactorAuthentication(ctx context.Context, user *U,
 	if err != nil {
 		return err
 	}
-	encryptedSecret, err := crypt.EncryptString(ctx, secret)
+	encryptedSecret, err := f.encrypt(ctx, secret)
 	if err != nil {
 		return err
 	}
@@ -222,7 +222,7 @@ func (f *Fortify[U]) replaceRecoveryCode(ctx context.Context, user *U, code stri
 			codes[i] = f.recoveryCode()
 		}
 	}
-	encrypted, err := encryptCodes(ctx, codes)
+	encrypted, err := f.encryptCodes(ctx, codes)
 	if err != nil {
 		return err
 	}
@@ -239,16 +239,34 @@ func (f *Fortify[U]) encryptedRecoveryCodes(ctx context.Context) (string, error)
 		codes[i] = f.recoveryCode()
 	}
 
-	return encryptCodes(ctx, codes)
+	return f.encryptCodes(ctx, codes)
 }
 
-func encryptCodes(ctx context.Context, codes []string) (string, error) {
+func (f *Fortify[U]) encryptCodes(ctx context.Context, codes []string) (string, error) {
 	encoded, err := json.Marshal(codes)
 	if err != nil {
 		return "", err
 	}
 
-	return crypt.EncryptString(ctx, string(encoded))
+	return f.encrypt(ctx, string(encoded))
+}
+
+// encrypt encrypts a two-factor secret or recovery codes with
+// Config.Encrypter, or else the application's.
+func (f *Fortify[U]) encrypt(ctx context.Context, value string) (string, error) {
+	if f.cfg.Encrypter != nil {
+		return f.cfg.Encrypter.EncryptString(value), nil
+	}
+
+	return crypt.EncryptString(ctx, value)
+}
+
+func (f *Fortify[U]) decrypt(ctx context.Context, payload string) (string, error) {
+	if f.cfg.Encrypter != nil {
+		return f.cfg.Encrypter.DecryptString(payload)
+	}
+
+	return crypt.DecryptString(ctx, payload)
 }
 
 // recoveryCode returns a new recovery code, such as "Gx8kQ2mPz1-aB3cD4eF5g".
@@ -421,6 +439,9 @@ func (f *Fortify[U]) twoFactorLogin(r *web.Request) *web.Response {
 	code, _ := input["code"].(string)
 	recovery, _ := input["recovery_code"].(string)
 	failed := func() *web.Response {
+		if f.cfg.Responses.FailedTwoFactorLogin != nil {
+			return f.cfg.Responses.FailedTwoFactorLogin(r)
+		}
 		if recovery != "" {
 			return web.Invalid("recovery_code", invalidRecoveryCodeMessage)
 		}

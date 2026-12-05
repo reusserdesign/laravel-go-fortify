@@ -41,6 +41,7 @@ import (
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
+	"go.laravel.com/crypt"
 	"go.laravel.com/hash"
 	"go.laravel.com/mail"
 	"go.laravel.com/rate"
@@ -163,6 +164,9 @@ type Config[U any] struct {
 	// TwoFactorProvider generates and checks two-factor secrets and codes.
 	// Empty means [TOTP].
 	TwoFactorProvider TwoFactorProvider
+	// Encrypter encrypts two-factor secrets and recovery codes, as
+	// Fortify::encryptUsing. Empty means the application's, from APP_KEY.
+	Encrypter *crypt.Encrypter
 	// GenerateRecoveryCode returns a new recovery code. Empty means two
 	// groups of ten random letters and digits.
 	GenerateRecoveryCode func() string

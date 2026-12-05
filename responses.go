@@ -3,6 +3,7 @@ package fortify
 import (
 	"cmp"
 	"net/http"
+	"time"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/urls"
@@ -65,6 +66,20 @@ type Responses struct {
 	// RecoveryCodesGenerated answers new recovery codes. Fortify's sends
 	// 200, or redirects back with the status "recovery-codes-generated".
 	RecoveryCodesGenerated web.Handler
+
+	// Lockout answers a login refused for too many failures, which may be
+	// retried after retryAfter. Fortify's sends 429 with the error on the
+	// username for JSON, or redirects back with it.
+	Lockout func(r *web.Request, retryAfter time.Duration) *web.Response
+	// FailedTwoFactorLogin answers a wrong two-factor code or recovery
+	// code. Fortify's fails validation on the code or recovery_code field.
+	FailedTwoFactorLogin web.Handler
+	// FailedPasswordConfirmation answers a wrong password confirmation.
+	// Fortify's fails validation on the password field.
+	FailedPasswordConfirmation web.Handler
+	// FailedPasswordReset answers an invalid or expired reset token.
+	// Fortify's fails validation on the email field.
+	FailedPasswordReset web.Handler
 }
 
 // respond sends custom's response when the application set one, or else
