@@ -33,7 +33,7 @@ func (f *Fortify[U]) Routes(route *routing.Router) {
 func (f *Fortify[U]) routes(route *routing.Router) {
 	views := f.cfg.Views
 	guest := auth.RedirectIfAuthenticated{}
-	authenticated := auth.Authenticate{}
+	authenticated := f.cfg.AuthMiddleware
 
 	// Authentication...
 	if views.Login != nil {
@@ -118,6 +118,11 @@ func (f *Fortify[U]) routes(route *routing.Router) {
 		route.Post(f.path("two-factor.recovery-codes", "/user/two-factor-recovery-codes"), f.regenerateRecoveryCodes).
 			Middleware(manage...).
 			Name("two-factor.regenerate-recovery-codes")
+	}
+
+	// Passkeys...
+	if f.passkeys != nil {
+		f.passkeys.Routes(route)
 	}
 }
 

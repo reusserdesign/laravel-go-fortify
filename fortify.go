@@ -48,6 +48,8 @@ import (
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
+
+	passkeys "github.com/WendellAdriel/laravel-go-passkeys"
 )
 
 // Status values that Fortify flashes to the session under "status" after a
@@ -96,6 +98,9 @@ type Config[U any] struct {
 	Domain string
 	// Middleware runs on every Fortify route, after the web group.
 	Middleware []web.Middleware
+	// AuthMiddleware lets only logged-in users reach the routes that need
+	// one. Empty means auth.Authenticate.
+	AuthMiddleware web.Middleware
 	// Paths override route paths by route name, such as
 	// {"login": "/sign-in"}. A name that a GET and a POST route share, such
 	// as "login", changes both.
@@ -168,6 +173,12 @@ type Config[U any] struct {
 	// TwoFactorLimit is how many two-factor challenge attempts one login
 	// may make. Zero means 5 a minute.
 	TwoFactorLimit rate.Limit
+	// PasskeyLimit is how many requests each client may make to the passkey
+	// routes. Zero means 10 a minute.
+	PasskeyLimit rate.Limit
+	// ConfigurePasskeys changes the passkeys package's settings after
+	// Fortify sets them, such as AuthorizeLogin or the relying party.
+	ConfigurePasskeys func(cfg *passkeys.Config[U])
 	// VerificationLimit is how many verification emails and links a user
 	// may request. Zero means 6 a minute.
 	VerificationLimit rate.Limit
@@ -208,6 +219,7 @@ type Fortify[U any] struct {
 	features map[string]Feature
 	users    auth.Users[U]
 	provider TwoFactorProvider
+	passkeys *passkeys.Passkeys[U]
 }
 
 // New returns the package for cfg.
@@ -242,6 +254,15 @@ func (f *Fortify[U]) configure() {
 	if f.cfg.TwoFactorLimit == (rate.Limit{}) {
 		f.cfg.TwoFactorLimit = rate.PerMinute(5)
 	}
+	if f.cfg.PasskeyLimit == (rate.Limit{}) {
+		f.cfg.PasskeyLimit = rate.PerMinute(10)
+	}
+	if f.cfg.AuthMiddleware == nil {
+		f.cfg.AuthMiddleware = auth.Authenticate{}
+	}
+	if f.Enabled(Passkeys()) {
+		f.passkeys = f.newPasskeys()
+	}
 	if f.cfg.VerificationLimit == (rate.Limit{}) {
 		f.cfg.VerificationLimit = rate.PerMinute(6)
 	}
@@ -258,6 +279,11 @@ func (f *Fortify[U]) Register(app *laravel.Registrar) error {
 
 	if f.Enabled(TwoFactorAuthentication()) && !f.cfg.SkipMigrations {
 		app.Migrations(TwoFactorColumnsMigration)
+	}
+	if f.passkeys != nil {
+		if err := f.passkeys.Register(app); err != nil {
+			return err
+		}
 	}
 	if !f.cfg.IgnoreRoutes {
 		app.Web(func(route *routing.Router, _ *config.Config) {
@@ -332,7 +358,34 @@ func (f *Fortify[U]) ConfirmsTwoFactorAuthentication() bool {
 // HasProfileFeatures reports whether any feature that manages the user's
 // profile is enabled.
 func (f *Fortify[U]) HasProfileFeatures() bool {
-	return slices.ContainsFunc([]Feature{UpdateProfileInformation(), UpdatePasswords(), TwoFactorAuthentication()}, f.Enabled)
+	return slices.ContainsFunc([]Feature{UpdateProfileInformation(), UpdatePasswords(), TwoFactorAuthentication(), Passkeys()}, f.Enabled)
+}
+
+// HasSecurityFeatures reports whether any feature that secures the account
+// is enabled: password updates, two-factor authentication, or passkeys.
+func (f *Fortify[U]) HasSecurityFeatures() bool {
+	return slices.ContainsFunc([]Feature{UpdatePasswords(), TwoFactorAuthentication(), Passkeys()}, f.Enabled)
+}
+
+// CanUpdateProfileInformation reports whether users may update their profile.
+func (f *Fortify[U]) CanUpdateProfileInformation() bool {
+	return f.Enabled(UpdateProfileInformation())
+}
+
+// CanUpdatePasswords reports whether users may change their password.
+func (f *Fortify[U]) CanUpdatePasswords() bool {
+	return f.Enabled(UpdatePasswords())
+}
+
+// CanManageTwoFactorAuthentication reports whether users may manage
+// two-factor authentication.
+func (f *Fortify[U]) CanManageTwoFactorAuthentication() bool {
+	return f.Enabled(TwoFactorAuthentication())
+}
+
+// CanManagePasskeys reports whether users may manage passkeys.
+func (f *Fortify[U]) CanManagePasskeys() bool {
+	return f.Enabled(Passkeys())
 }
 
 func (f *Fortify[U]) twoFactorOptions() TwoFactorOptions {
