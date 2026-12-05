@@ -8,6 +8,7 @@ It is a port of [`laravel/fortify`](https://github.com/laravel/fortify), written
 - Registration, password reset links, email verification, profile and password updates.
 - Password confirmation, with a `RequirePassword` middleware for your own routes.
 - Two-factor authentication with TOTP codes (RFC 6238), a QR code SVG, recovery codes and optional confirmation.
+- Passkeys for the `@laravel/passkeys` client, through [laravel-go-passkeys](https://github.com/WendellAdriel/laravel-go-passkeys), as Fortify uses `laravel/passkeys`.
 - Views for Go templates or Inertia, or none for a single-page application.
 
 ## Install
@@ -16,7 +17,7 @@ It is a port of [`laravel/fortify`](https://github.com/laravel/fortify), written
 go get github.com/reusserdesign/laravel-go-fortify
 ```
 
-It needs `go.laravel.com` v0.2.0 and Go 1.27. It adds one other dependency, `rsc.io/qr`, to draw QR codes.
+It needs `go.laravel.com` v0.2.0 and Go 1.27. It also depends on `rsc.io/qr` to draw QR codes, and on `github.com/WendellAdriel/laravel-go-passkeys` (with `go-webauthn`) for passkeys.
 
 ## Set up
 
@@ -46,6 +47,7 @@ var Auth = fortify.New(fortify.Config[models.User]{
 			Confirm:         true,
 			ConfirmPassword: true,
 		}),
+		fortify.Passkeys(),
 	},
 	Views: fortify.InertiaPages("auth/"),
 })
@@ -108,8 +110,15 @@ These are Fortify's routes. A feature's routes exist only when it is on, and a G
 | GET | `/user/two-factor-secret-key` | `two-factor.secret-key` | TwoFactorAuthentication |
 | GET | `/user/two-factor-recovery-codes` | `two-factor.recovery-codes` | TwoFactorAuthentication |
 | POST | `/user/two-factor-recovery-codes` | `two-factor.regenerate-recovery-codes` | TwoFactorAuthentication |
+| GET | `/passkeys/login/options` | `passkey.login-options` | Passkeys |
+| POST | `/passkeys/login` | `passkey.login` | Passkeys |
+| GET | `/passkeys/confirm/options` | `passkey.confirm-options` | Passkeys |
+| POST | `/passkeys/confirm` | `passkey.confirm` | Passkeys |
+| GET | `/user/passkeys/options` | `passkey.registration-options` | Passkeys |
+| POST | `/user/passkeys` | `passkey.store` | Passkeys |
+| DELETE | `/user/passkeys/{passkey}` | `passkey.destroy` | Passkeys |
 
-Change paths with `Paths` (`{"login": "/sign-in"}`), and add `Prefix`, `Domain` or `Middleware` for every route. To register the routes yourself, set `IgnoreRoutes` and call `Auth.Routes(route)` in your own group.
+Change paths with `Paths` (`{"login": "/sign-in"}`), and add `Prefix`, `Domain` or `Middleware` for every route. `AuthMiddleware` replaces `auth.Authenticate` on the routes for logged-in users. The passkey routes keep their paths. To register the routes yourself, set `IgnoreRoutes` and call `Auth.Routes(route)` in your own group.
 
 A request whose `Accept` header prefers JSON gets Fortify's JSON answers, such as `{"two_factor": true}` from a login that needs a code. A browser gets redirects, with Fortify's status in the session's `status` flash, such as `two-factor-authentication-enabled` (see the `Status*` constants).
 
@@ -151,7 +160,7 @@ To change the login, use `AuthenticateUsing` (check the credentials yourself), o
 
 ## Responses and redirects
 
-Users go to `Home` after logging in, registering and verifying, or else to the route named `dashboard` or `home`, or `/`. `Redirects` sets each one apart (`Login`, `Logout`, `Register`, `PasswordReset`, `EmailVerification`, `PasswordConfirmation`). To send something else, set a field of `Responses`, such as `Responses.Login`.
+Users go to `Home` after logging in, registering and verifying, or else to the route named `dashboard` or `home`, or `/`. `Redirects` sets each one apart (`Login`, `Logout`, `Register`, `PasswordReset`, `EmailVerification`, `PasswordConfirmation`). To send something else, set a field of `Responses`, such as `Responses.Login`. Failures can be replaced too: `Lockout`, `FailedTwoFactorLogin`, `FailedPasswordConfirmation` and `FailedPasswordReset`.
 
 ## Two-factor authentication
 
@@ -162,6 +171,17 @@ The default provider, `fortify.TOTP`, makes 6-digit codes every 30 seconds with 
 - `SecretLength` sets the secret's length (default 16).
 
 Pages read a user's state with `Auth.HasEnabledTwoFactorAuthentication(user)`, `Auth.TwoFactorQRCodeSVG(ctx, user)`, `Auth.TwoFactorQRCodeURL(ctx, user)` and `Auth.RecoveryCodes(ctx, user)`. The actions are methods too, such as `Auth.DisableTwoFactorAuthentication(ctx, user)` for an admin page. Generate a code in tests with `fortify.TOTP{}.Code(secret, client.Now())`.
+
+## Passkeys
+
+`fortify.Passkeys()` serves the routes that the [`@laravel/passkeys`](https://www.npmjs.com/package/@laravel/passkeys) client calls, with the WebAuthn ceremonies of [laravel-go-passkeys](https://github.com/WendellAdriel/laravel-go-passkeys), the Go port of `laravel/passkeys`. Fortify sets it up as PHP Fortify sets up `laravel/passkeys`:
+
+- Fortify mounts the routes in its own group, under its `Prefix`, `Domain` and `Middleware`.
+- Adding and deleting a passkey needs a confirmed password, unless `fortify.Passkeys(fortify.PasskeyOptions{WithoutPasswordConfirmation: true})`. A passkey confirmation counts as a password confirmation, and the reverse, as both use Laravel's `auth.password_confirmed_at`.
+- The routes are throttled to `PasskeyLimit` (default 10 a minute).
+- A passkey login goes to the page the user wanted, or else `Redirects.Login`.
+
+The passkeys package reads `APP_URL` for the relying party, and registers the `passkeys` table's migration. Change its settings, such as `AuthorizeLogin`, with `ConfigurePasskeys`. List a user's passkeys with `Auth.Passkeys().List(ctx, user)`. Pages check features with `Auth.CanManagePasskeys()`, `CanManageTwoFactorAuthentication()`, `CanUpdatePasswords()`, `CanUpdateProfileInformation()`, `HasProfileFeatures()` and `HasSecurityFeatures()`.
 
 ## Password confirmation
 
@@ -190,7 +210,8 @@ The same:
 - The features, routes, route names, paths, middleware, error bags, status values and JSON responses.
 - The login pipeline and its steps, `authenticateUsing`, `authenticateThrough` and `confirmPasswordsUsing`.
 - Replaceable actions, responses, views, redirects and the recovery code generator.
-- Two-factor authentication: Google Authenticator-compatible secrets and URLs, an SVG QR code in Fortify's colors, 8 encrypted recovery codes, confirmation, one-time codes and the `login.id` / `login.remember` session keys.
+- Two-factor authentication: Google Authenticator-compatible secrets and URLs, an SVG QR code in Fortify's colors, 8 encrypted recovery codes, confirmation, one-time codes and the `login.id` / `login.remember` session keys. `Encrypter` replaces `Fortify::encryptUsing`.
+- Passkeys through the Go port of `laravel/passkeys`, with Fortify's routes, password confirmation and throttling.
 - The two-factor columns migration, under Fortify's migration name.
 
 Different:
@@ -200,8 +221,7 @@ Different:
 - Failed logins are counted per username and IP with a token bucket, so a locked-out user regains one attempt every 12 seconds rather than waiting out a full minute. A browser that is locked out is redirected back with the error. JSON gets `429`.
 - A reset link request never says whether the email has an account.
 - Password confirmation lasts 3 hours, Laravel's `auth.password_timeout` default.
-- Passkeys are not ported: they need a WebAuthn package for Laravel for Go.
-- `Fortify::encryptUsing` is not ported: secrets use the application's encrypter.
+- Passkey routes can't be renamed with `Paths`.
 
 ## License
 
