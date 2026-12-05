@@ -179,6 +179,7 @@ Pages read a user's state with `Auth.HasEnabledTwoFactorAuthentication(user)`, `
 - Fortify mounts the routes in its own group, under its `Prefix`, `Domain` and `Middleware`.
 - Adding and deleting a passkey needs a confirmed password, unless `fortify.Passkeys(fortify.PasskeyOptions{WithoutPasswordConfirmation: true})`. A passkey confirmation counts as a password confirmation, and the reverse, as both use Laravel's `auth.password_confirmed_at`.
 - The routes are throttled to `PasskeyLimit` (default 10 a minute).
+- A passkey login is allowed only for a user that `Config.Users` finds, so accounts your users provider leaves out, such as suspended ones, can't log in with a passkey either.
 - A passkey login goes to the page the user wanted, or else `Redirects.Login`.
 
 The passkeys package reads `APP_URL` for the relying party, and registers the `passkeys` table's migration. Change its settings, such as `AuthorizeLogin`, with `ConfigurePasskeys`. List a user's passkeys with `Auth.Passkeys().List(ctx, user)`. Pages check features with `Auth.CanManagePasskeys()`, `CanManageTwoFactorAuthentication()`, `CanUpdatePasswords()`, `CanUpdateProfileInformation()`, `HasProfileFeatures()` and `HasSecurityFeatures()`.

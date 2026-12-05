@@ -1,6 +1,7 @@
 package fortify_test
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -12,7 +13,10 @@ import (
 
 	"github.com/go-webauthn/webauthn/protocol/webauthncbor"
 	laravel "go.laravel.com"
+	"go.laravel.com/auth"
+	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
+	"go.laravel.com/model"
 	"go.laravel.com/web"
 	"go.laravel.com/webtest"
 
@@ -230,4 +234,38 @@ func TestPasskeysAreOffUnlessListed(t *testing.T) {
 	if f.Passkeys() != nil || f.CanManagePasskeys() {
 		t.Fatal("passkeys are on")
 	}
+}
+
+// suspended leaves out users named Suspended, as an application's Users that
+// excludes suspended accounts does.
+type suspended struct {
+	auth.ModelUsers[User]
+}
+
+func (suspended) Find(ctx context.Context, id string) (*User, error) {
+	user, err := model.Query[User]().Where("name", "!=", "Suspended").Find(ctx, id)
+
+	return auth.Found(&user, err)
+}
+
+func TestPasskeyLoginsUseTheApplicationsUsers(t *testing.T) {
+	cfg := passkeyConfig(fortify.PasskeyOptions{WithoutPasswordConfirmation: true})
+	cfg.Users = suspended{}
+	client, _ := newApp(t, cfg, atExampleTest)
+	user := createUser(t, client, "taylor@laravel.com", "password")
+	key := newAuthenticator(t)
+
+	logIn(client, user.Email, "password")
+	options := client.GetJSON("/user/passkeys/options").AssertOK()
+	client.PostJSON("/user/passkeys", map[string]any{"name": "Phone", "credential": key.create(options)}).AssertSuccessful()
+	client.Post("/logout", nil)
+
+	if err := model.Update(client.Context(), &user, db.Values{"name": "Suspended"}); err != nil {
+		t.Fatal(err)
+	}
+	options = client.GetJSON("/passkeys/login/options").AssertOK()
+	client.PostJSON("/passkeys/login", map[string]any{"credential": key.sign(options)}).
+		AssertUnprocessable().
+		AssertJSONPath("errors.credential.0", "Unable to sign in with this account.").
+		AssertGuest()
 }
