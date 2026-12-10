@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -93,12 +94,17 @@ func TestQRCodesScan(t *testing.T) {
 	}
 }
 
-func TestUserTypesNeedTheFieldsOfTheirFeatures(t *testing.T) {
-	type Bare struct {
-		ID       int64
-		Password string
-	}
+// Bare is a user type without the fields Fortify's features need.
+type Bare struct {
+	ID       int64
+	Password string
+}
 
+func (b Bare) AuthIdentifier() string    { return strconv.FormatInt(b.ID, 10) }
+func (b Bare) AuthPassword() string      { return b.Password }
+func (b Bare) AuthRememberToken() string { return "" }
+
+func TestUserTypesNeedTheFieldsOfTheirFeatures(t *testing.T) {
 	_, err := laravel.New(laravel.Options{
 		Config: laraveltest.Config(),
 		Env:    config.NewEnv(nil),
@@ -112,6 +118,20 @@ func TestUserTypesNeedTheFieldsOfTheirFeatures(t *testing.T) {
 	for _, want := range []string{"needs a Name field", "needs a TwoFactorSecret field", "to implement mail.Recipient"} {
 		contains(t, err.Error(), want)
 	}
+}
+
+func TestEmailVerificationServesFortifysUserType(t *testing.T) {
+	_, err := laravel.New(laravel.Options{
+		Config: laraveltest.Config(),
+		Env:    config.NewEnv(nil),
+		Packages: []laravel.Package{fortify.New(fortify.Config[Bare]{
+			Features: []fortify.Feature{fortify.EmailVerification[User]()},
+		})},
+	})
+	if err == nil {
+		t.Fatal("the application started, want an error about the user type")
+	}
+	contains(t, err.Error(), "serves another user type")
 }
 
 func TestOnlyEnabledFeaturesHaveRoutes(t *testing.T) {

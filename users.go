@@ -36,7 +36,7 @@ func (f *Fortify[U]) register(r *web.Request) *web.Response {
 	if err := event.Dispatch(r, Registered[U]{User: user}); err != nil {
 		return web.Fail(err)
 	}
-	if f.Enabled(EmailVerification()) {
+	if f.enabled(emailVerification) {
 		if err := f.sendVerificationLinkTo(r, user); err != nil {
 			return web.Fail(err)
 		}
@@ -114,7 +114,7 @@ func (f *Fortify[U]) defaultUpdateProfile(r *web.Request, user *U) error {
 
 	values := db.Values{"name": form.Name, "email": form.Email}
 	email, _ := fieldsOf(user).text("Email")
-	reverify := form.Email != email && f.Enabled(EmailVerification())
+	reverify := form.Email != email && f.enabled(emailVerification)
 	if reverify {
 		if _, ok := reflect.TypeFor[U]().FieldByName("EmailVerifiedAt"); ok {
 			values["email_verified_at"] = nil
@@ -135,7 +135,7 @@ func (f *Fortify[U]) defaultUpdateProfile(r *web.Request, user *U) error {
 // verificationNotice shows the page that asks the user to verify their
 // email, or sends a verified user on.
 func (f *Fortify[U]) verificationNotice(r *web.Request) *web.Response {
-	if fieldsOf(r.User[U]()).emailVerified() {
+	if f.emailVerified(r.User[U]()) {
 		return auth.RedirectIntended(f.redirect(r, f.cfg.Redirects.EmailVerification, ""))
 	}
 
@@ -145,7 +145,7 @@ func (f *Fortify[U]) verificationNotice(r *web.Request) *web.Response {
 // sendVerificationLink sends the user a new verification link.
 func (f *Fortify[U]) sendVerificationLink(r *web.Request) *web.Response {
 	user := r.User[U]()
-	if fieldsOf(user).emailVerified() {
+	if f.emailVerified(user) {
 		if r.WantsJSON() {
 			return empty(http.StatusNoContent)
 		}
@@ -168,11 +168,12 @@ func (f *Fortify[U]) sendVerificationLink(r *web.Request) *web.Response {
 // verifyEmail verifies the email of the user who opened a verification
 // link. It dispatches [Verified] the first time.
 func (f *Fortify[U]) verifyEmail(r *web.Request) *web.Response {
-	verified := fieldsOf(r.User[U]()).emailVerified()
-	user, err := auth.VerifyEmail[U](r)
+	verified := f.emailVerified(r.User[U]())
+	verifiedUser, err := f.verification().verify(r)
 	if err != nil {
 		return web.Fail(err)
 	}
+	user := verifiedUser.(*U)
 	if !verified {
 		if err := event.Dispatch(r, Verified[U]{User: user}); err != nil {
 			return web.Fail(err)
@@ -182,8 +183,20 @@ func (f *Fortify[U]) verifyEmail(r *web.Request) *web.Response {
 	return f.verifyEmailResponse(r)
 }
 
+// verification returns the calls of the EmailVerification feature, which
+// is on wherever Fortify calls it.
+func (f *Fortify[U]) verification() *verification {
+	return f.features[emailVerification].verification
+}
+
+// emailVerified reports whether user verified their email, as
+// auth.MustVerifyEmail says.
+func (f *Fortify[U]) emailVerified(user *U) bool {
+	return f.verification().verified(user)
+}
+
 func (f *Fortify[U]) sendVerificationLinkTo(r *web.Request, user *U) error {
-	return auth.SendVerificationLinkWith(r, user, func(ctx context.Context, user *U, link string) error {
+	return f.verification().send(r, user, func(ctx context.Context, link string) error {
 		if f.cfg.VerificationEmail != nil {
 			return f.cfg.VerificationEmail(ctx, user, link)
 		}

@@ -1,5 +1,13 @@
 package fortify
 
+import (
+	"context"
+	"reflect"
+
+	"go.laravel.com/auth"
+	"go.laravel.com/web"
+)
+
 const (
 	registration             = "registration"
 	resetPasswords           = "reset-passwords"
@@ -12,9 +20,10 @@ const (
 
 // A Feature is an optional part of Fortify, listed in Config.Features.
 type Feature struct {
-	name      string
-	twoFactor TwoFactorOptions
-	passkeys  PasskeyOptions
+	name         string
+	twoFactor    TwoFactorOptions
+	passkeys     PasskeyOptions
+	verification *verification
 }
 
 // String returns the feature's name, such as "two-factor-authentication".
@@ -47,8 +56,43 @@ func Registration() Feature { return Feature{name: registration} }
 func ResetPasswords() Feature { return Feature{name: resetPasswords} }
 
 // EmailVerification serves the email verification routes, and sends new
-// users a verification link.
-func EmailVerification() Feature { return Feature{name: emailVerification} }
+// users a verification link. U is the user type Fortify serves, which must
+// implement auth.MustVerifyEmail for this feature only:
+//
+//	fortify.EmailVerification[models.User]()
+func EmailVerification[U auth.MustVerifyEmail]() Feature {
+	return Feature{name: emailVerification, verification: &verification{
+		user: reflect.TypeFor[U](),
+		verified: func(user any) bool {
+			return (*user.(*U)).HasVerifiedEmail()
+		},
+		verify: func(r *web.Request) (any, error) {
+			user, err := auth.VerifyEmail[U](r)
+			if err != nil {
+				return nil, err
+			}
+
+			return user, nil
+		},
+		send: func(r *web.Request, user any, send func(ctx context.Context, link string) error) error {
+			return auth.SendVerificationLinkWith(r, user.(*U), func(ctx context.Context, _ *U, link string) error {
+				return send(ctx, link)
+			})
+		},
+	}}
+}
+
+// verification holds email verification's calls into package auth, which
+// need a user type that implements auth.MustVerifyEmail. [EmailVerification]
+// makes them for its type argument, so Fortify itself needs only
+// auth.Authenticatable, as Laravel's Fortify needs MustVerifyEmail only with
+// the feature on. Each takes or returns a *U as any.
+type verification struct {
+	user     reflect.Type
+	verified func(user any) bool
+	verify   func(r *web.Request) (any, error)
+	send     func(r *web.Request, user any, send func(ctx context.Context, link string) error) error
+}
 
 // UpdateProfileInformation serves the route that updates the user's profile.
 func UpdateProfileInformation() Feature { return Feature{name: updateProfileInformation} }

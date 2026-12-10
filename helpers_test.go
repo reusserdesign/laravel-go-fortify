@@ -3,6 +3,7 @@ package fortify_test
 import (
 	"context"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -37,6 +38,30 @@ type User struct {
 	UpdatedAt              time.Time  `json:"updated_at"`
 }
 
+func (u User) AuthIdentifier() string {
+	return strconv.FormatInt(u.ID, 10)
+}
+
+func (u User) AuthPassword() string {
+	return u.Password
+}
+
+func (u User) AuthRememberToken() string {
+	if u.RememberToken == nil {
+		return ""
+	}
+
+	return *u.RememberToken
+}
+
+func (u User) HasVerifiedEmail() bool {
+	return u.EmailVerifiedAt != nil
+}
+
+func (u User) EmailForVerification() string {
+	return u.Email
+}
+
 func (u User) MailAddress() mail.Address {
 	return mail.Address{Name: u.Name, Email: u.Email}
 }
@@ -59,7 +84,7 @@ func allFeatures() []fortify.Feature {
 	return []fortify.Feature{
 		fortify.Registration(),
 		fortify.ResetPasswords(),
-		fortify.EmailVerification(),
+		fortify.EmailVerification[User](),
 		fortify.UpdateProfileInformation(),
 		fortify.UpdatePasswords(),
 		fortify.TwoFactorAuthentication(fortify.TwoFactorOptions{Confirm: true, ConfirmPassword: true}),

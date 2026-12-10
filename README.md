@@ -17,11 +17,11 @@ It is a port of [`laravel/fortify`](https://github.com/laravel/fortify), written
 go get github.com/reusserdesign/laravel-go-fortify
 ```
 
-It needs `go.laravel.com` v0.2.0 and Go 1.27. It also depends on `rsc.io/qr` to draw QR codes, and on `github.com/WendellAdriel/laravel-go-passkeys` (with `go-webauthn`) for passkeys.
+It needs `go.laravel.com` v0.3.0 and Go 1.27. It also depends on `rsc.io/qr` to draw QR codes, and on `github.com/WendellAdriel/laravel-go-passkeys` (with `go-webauthn`) for passkeys.
 
 ## Set up
 
-Fortify builds on the framework's own authentication, so `auth.Session` must run on the web group for your user type. Create the package with your user model as the type parameter, and list it in `bootstrap/app.go`:
+Fortify builds on the framework's own authentication, so `auth.Session` must run on the web group for your user type. Your user model implements `auth.Authenticatable`, and `auth.MustVerifyEmail` too when you turn on `EmailVerification`, which takes the same type: `fortify.EmailVerification[models.User]()`. Create the package with your user model as the type parameter, and list it in `bootstrap/app.go`:
 
 ```go
 package bootstrap
@@ -40,7 +40,7 @@ var Auth = fortify.New(fortify.Config[models.User]{
 	Features: []fortify.Feature{
 		fortify.Registration(),
 		fortify.ResetPasswords(),
-		fortify.EmailVerification(),
+		fortify.EmailVerification[models.User](),
 		fortify.UpdateProfileInformation(),
 		fortify.UpdatePasswords(),
 		fortify.TwoFactorAuthentication(fortify.TwoFactorOptions{

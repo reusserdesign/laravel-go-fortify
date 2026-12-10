@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"reflect"
 	"time"
+
+	"go.laravel.com/auth"
 )
 
 // fields reads the fields of a user that Fortify needs, by name, as package
@@ -13,7 +15,7 @@ type fields struct {
 	v reflect.Value
 }
 
-func fieldsOf[U any](user *U) fields {
+func fieldsOf[U auth.Authenticatable](user *U) fields {
 	return fields{reflect.ValueOf(user).Elem()}
 }
 
@@ -68,16 +70,6 @@ func (f fields) set(name string) bool {
 	}
 
 	panic(fmt.Sprintf("fortify: %s.%s is a %s, but it must be a *time.Time", f.v.Type(), name, field.Type()))
-}
-
-// emailVerified reports whether the user verified their email, as package
-// auth reads it: an EmailVerified bool, or else an EmailVerifiedAt time.
-func (f fields) emailVerified() bool {
-	if field := f.v.FieldByName("EmailVerified"); field.IsValid() && field.Kind() == reflect.Bool {
-		return field.Bool()
-	}
-
-	return f.set("EmailVerifiedAt")
 }
 
 // setText sets a string or *string field.

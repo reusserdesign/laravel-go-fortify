@@ -11,7 +11,7 @@
 //		Features: []fortify.Feature{
 //			fortify.Registration(),
 //			fortify.ResetPasswords(),
-//			fortify.EmailVerification(),
+//			fortify.EmailVerification[models.User](),
 //			fortify.UpdateProfileInformation(),
 //			fortify.UpdatePasswords(),
 //			fortify.TwoFactorAuthentication(fortify.TwoFactorOptions{
@@ -71,7 +71,7 @@ const defaultPasswordTimeout = 3 * time.Hour
 
 // Config is Fortify's configuration for users of type U. Every field is
 // optional except Features, which names what Fortify serves.
-type Config[U any] struct {
+type Config[U auth.Authenticatable] struct {
 	// Features are the optional features to serve. Login, logout, and
 	// password confirmation are always served.
 	Features []Feature
@@ -218,7 +218,7 @@ type Redirects struct {
 
 // Fortify is the package for users of type U. Install it with
 // laravel.Options.Packages.
-type Fortify[U any] struct {
+type Fortify[U auth.Authenticatable] struct {
 	cfg      Config[U]
 	features map[string]Feature
 	users    auth.Users[U]
@@ -227,7 +227,7 @@ type Fortify[U any] struct {
 }
 
 // New returns the package for cfg.
-func New[U any](cfg Config[U]) *Fortify[U] {
+func New[U auth.Authenticatable](cfg Config[U]) *Fortify[U] {
 	f := &Fortify[U]{cfg: cfg}
 	f.configure()
 
@@ -322,7 +322,10 @@ func (f *Fortify[U]) check() error {
 	if f.Enabled(UpdateProfileInformation()) && f.cfg.UpdateProfile == nil {
 		need("updating profiles without Config.UpdateProfile", "Name", "Email")
 	}
-	if f.Enabled(EmailVerification()) {
+	if f.enabled(emailVerification) {
+		if v := f.verification(); v.user != t {
+			problems = append(problems, fmt.Errorf("fortify: EmailVerification[%s] serves another user type than Fortify's %s", v.user, t))
+		}
 		if _, ok := t.FieldByName("EmailVerified"); !ok {
 			need("email verification", "EmailVerifiedAt")
 		}
@@ -331,7 +334,7 @@ func (f *Fortify[U]) check() error {
 	if f.Enabled(ResetPasswords()) && f.cfg.ResetPasswordEmail == nil && !reflect.PointerTo(t).Implements(recipient) {
 		problems = append(problems, fmt.Errorf("fortify: sending password reset links without Config.ResetPasswordEmail needs *%s to implement mail.Recipient: add a MailAddress method", t))
 	}
-	if f.Enabled(EmailVerification()) && f.cfg.VerificationEmail == nil && !reflect.PointerTo(t).Implements(recipient) {
+	if f.enabled(emailVerification) && f.cfg.VerificationEmail == nil && !reflect.PointerTo(t).Implements(recipient) {
 		problems = append(problems, fmt.Errorf("fortify: sending verification links without Config.VerificationEmail needs *%s to implement mail.Recipient: add a MailAddress method", t))
 	}
 	if f.Enabled(TwoFactorAuthentication()) {
@@ -348,7 +351,12 @@ func (f *Fortify[U]) check() error {
 //		// ...
 //	}
 func (f *Fortify[U]) Enabled(feature Feature) bool {
-	_, ok := f.features[feature.name]
+	return f.enabled(feature.name)
+}
+
+// enabled reports whether the feature named name is on.
+func (f *Fortify[U]) enabled(name string) bool {
+	_, ok := f.features[name]
 
 	return ok
 }

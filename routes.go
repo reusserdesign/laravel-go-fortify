@@ -63,7 +63,7 @@ func (f *Fortify[U]) routes(route *routing.Router) {
 	}
 
 	// Email verification...
-	if f.Enabled(EmailVerification()) {
+	if f.enabled(emailVerification) {
 		if views.VerifyEmail != nil {
 			route.Get(f.path("verification.notice", "/email/verify"), f.verificationNotice).Middleware(authenticated).Name("verification.notice")
 		}

@@ -3,9 +3,9 @@ module github.com/reusserdesign/laravel-go-fortify
 go 1.27.4
 
 require (
-	github.com/WendellAdriel/laravel-go-passkeys v0.1.0
+	github.com/WendellAdriel/laravel-go-passkeys v0.2.0
 	github.com/go-webauthn/webauthn v0.18.2
-	go.laravel.com v0.2.0
+	go.laravel.com v0.3.0
 	rsc.io/qr v0.2.0
 )
 
