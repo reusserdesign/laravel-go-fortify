@@ -1,11 +1,11 @@
 module github.com/reusserdesign/laravel-go-fortify
 
-go 1.27.4
+go 1.27.5
 
 require (
-	github.com/WendellAdriel/laravel-go-passkeys v0.2.0
+	github.com/WendellAdriel/laravel-go-passkeys v0.2.1
 	github.com/go-webauthn/webauthn v0.18.2
-	go.laravel.com v0.3.0
+	go.laravel.com v0.4.0
 	rsc.io/qr v0.2.0
 )
 
@@ -44,8 +44,8 @@ require (
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
 	go.opentelemetry.io/proto/otlp v1.11.0 // indirect
 	go.uber.org/atomic v1.12.0 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
-	golang.org/x/net v0.62.0 // indirect
+	golang.org/x/crypto v0.60.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/term v0.48.0 // indirect
 	golang.org/x/text v0.44.0 // indirect

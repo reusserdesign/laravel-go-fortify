@@ -17,7 +17,7 @@ It is a port of [`laravel/fortify`](https://github.com/laravel/fortify), written
 go get github.com/reusserdesign/laravel-go-fortify
 ```
 
-It needs `go.laravel.com` v0.3.0 and Go 1.27. It also depends on `rsc.io/qr` to draw QR codes, and on `github.com/WendellAdriel/laravel-go-passkeys` (with `go-webauthn`) for passkeys.
+It needs `go.laravel.com` v0.4.0 and Go 1.27.5. It also depends on `rsc.io/qr` to draw QR codes, and on `github.com/WendellAdriel/laravel-go-passkeys` (with `go-webauthn`) for passkeys.
 
 ## Set up
 

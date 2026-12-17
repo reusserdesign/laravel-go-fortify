@@ -127,7 +127,7 @@ func (f *Fortify[U]) defaultUpdatePassword(r *web.Request, _ *U) error {
 		CurrentPassword string `json:"current_password"`
 		Password        string `json:"password"`
 	}
-	err := r.ValidateInInto("updatePassword", &form,
+	err := r.ValidateIntoBag("updatePassword", &form,
 		rule.Field(&form.CurrentPassword, rule.Required, auth.CurrentPassword.Message(wrongCurrentPassword)),
 		rule.Field(&form.Password, f.cfg.PasswordRules...),
 	)

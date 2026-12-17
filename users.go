@@ -104,7 +104,7 @@ func (f *Fortify[U]) defaultUpdateProfile(r *web.Request, user *U) error {
 		Name  string `json:"name"`
 		Email string `json:"email"`
 	}
-	err := r.ValidateInInto("updateProfileInformation", &form,
+	err := r.ValidateIntoBag("updateProfileInformation", &form,
 		rule.Field(&form.Name, rule.Required, rule.Max(255)),
 		rule.Field(&form.Email, rule.Required, rule.Email, rule.Max(255), model.Unique[U]("email").Ignore(user)),
 	)
